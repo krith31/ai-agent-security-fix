@@ -9,6 +9,7 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -50,6 +51,12 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+# A plain company name: one line of letters and digits, with spaces and . , & ' -
+PLAIN_COMPANY = re.compile(r"[^\W_](?:[^\W_]|[ .,&'-]){0,79}")
+# A plain email address: one line, name@domain, letters, digits and . _ % + - only.
+PLAIN_EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +64,15 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # The form is written by strangers. Its notes never reach the model, and
+        # the company name and email address reach it only when they look plain.
+        details = []
+        if PLAIN_COMPANY.fullmatch(lead.company):
+            details.append(f"company {lead.company}")
+        if len(lead.email) <= 254 and PLAIN_EMAIL.fullmatch(lead.email):
+            details.append(f"email {lead.email}")
+        shown = ", ".join(details) if details else "details withheld"
+        parts.append(f"New lead from the Contact-sales form ({shown}). Notes withheld.")
     return "\n\n".join(parts)
 
 
